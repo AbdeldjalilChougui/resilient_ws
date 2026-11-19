@@ -2,7 +2,7 @@ name: resilient_ws
 description: >-
   WebSocket and Server-Sent Events clients that survive bad mobile networks:
   backoff with jitter, fresh tokens, heartbeats, buffering and resubscribe.
-version: 0.1.0
+version: 0.1.1
 homepage: https://abdeldjalilchougui.biz/
 repository: https://github.com/AbdeldjalilChougui/resilient_ws
 issue_tracker: https://github.com/AbdeldjalilChougui/resilient_ws/issues

@@ -192,7 +192,15 @@ Stream<SseEvent> parse(Stream<List<int>> bytes) => bytes
 - **Stale connections.** Every connection attempt has a generation number, so
   frames, errors and close events from a replaced connection are ignored.
   `reconnect()` forces a fresh connection, which is useful when an app returns
-  to the foreground.
+  to the foreground. The fake-time tests check this against a worst-case
+  channel that keeps talking after the client let go of it: a late frame, an
+  error, a pong and even a permanent close code (4401) from the old connection
+  reach neither `messages` nor `errors`. They do not change the state or
+  schedule another reconnect, and they do not satisfy the new connection's
+  heartbeat. Messages buffered during the swap go to the new connection
+  exactly once, after the subscriptions, and none go to the old one. For SSE,
+  a stream replaced by `idleTimeout` cannot add events, move
+  `Last-Event-ID` or bring the next reconnect forward.
 - **SSE reconnection.** After a stream ends, the client waits the reconnection
   time and reconnects. The reconnection time is the server's `retry:` value,
   or `retry` if the server sent none. Consecutive failures (network errors,

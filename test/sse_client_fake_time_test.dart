@@ -145,6 +145,52 @@ void main() {
     });
   });
 
+  test('a stream replaced by idleTimeout cannot deliver late data', () {
+    fakeAsync((async) {
+      final s = Script(async);
+      final c = make(s,
+          retry: const Duration(seconds: 1),
+          idleTimeout: const Duration(seconds: 30));
+      final events = <String>[];
+      final states = <ConnectionStatus>[];
+      final errors = <Object>[];
+      c.events.listen((e) => events.add(e.data));
+      c.states.listen(states.add);
+      c.errors.listen(errors.add);
+      c.connect();
+      async.flushMicrotasks();
+      s.write('id: 1\ndata: a\n\n');
+      async.flushMicrotasks();
+      final old = s.bodies.single;
+
+      async.elapse(const Duration(seconds: 30));
+      expect(c.state, ConnectionStatus.reconnecting);
+      expect(errors.single, isA<TimeoutException>());
+      final statesBefore = [...states];
+
+      // The replaced stream wakes up: an event, an error and its end.
+      old.add(utf8.encode('id: 9\ndata: late\n\n'));
+      old.addError(StateError('late error'));
+      unawaited(old.close());
+      async.elapse(const Duration(milliseconds: 999));
+      expect(events, ['a']);
+      expect(c.lastEventId, '1');
+      expect(errors, hasLength(1));
+      expect(states, statesBefore);
+      expect(s.requests, hasLength(1), reason: 'no extra reconnect');
+
+      async.elapse(const Duration(milliseconds: 1));
+      expect(s.requests, hasLength(2));
+      expect(s.requests[1].headers['Last-Event-ID'], '1');
+      expect(c.state, ConnectionStatus.open);
+      async.elapse(const Duration(seconds: 20));
+      expect(s.requests, hasLength(2));
+      expect(events, ['a']);
+      c.close();
+      async.flushMicrotasks();
+    });
+  });
+
   test('network loss pauses reconnects; its return reconnects at once', () {
     fakeAsync((async) {
       final s = Script(async);

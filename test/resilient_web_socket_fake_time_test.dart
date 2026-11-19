@@ -18,9 +18,12 @@ class Harness {
   /// When true, every new channel accepts its handshake immediately.
   bool autoAccept = true;
 
+  /// When true, channels keep delivering after the client let go of them.
+  bool leaky = false;
+
   WebSocketChannel connect(Uri url,
       {required Map<String, String> headers, Iterable<String>? protocols}) {
-    final c = FakeChannel(url, headers);
+    final c = FakeChannel(url, headers, leaky: leaky);
     channels.add(c);
     connectTimes.add(async.elapsed);
     if (autoAccept) c.accept();
@@ -278,6 +281,148 @@ void main() {
       expect(received, ['new']);
       ws.close();
       async.flushMicrotasks();
+    });
+  });
+
+  group('late events from a replaced connection', () {
+    // The old channel keeps delivering after reconnect() let go of it, so
+    // only the generation check stands between it and the client.
+    test('change nothing while the new connection is still connecting', () {
+      fakeAsync((async) {
+        final h = Harness(async)..leaky = true;
+        final ws = socket(h);
+        final received = <Object?>[];
+        final states = <ConnectionStatus>[];
+        final errors = <Object>[];
+        ws.messages.listen(received.add);
+        ws.states.listen(states.add);
+        ws.errors.listen(errors.add);
+        ws.subscribe('news');
+        ws.connect();
+        async.flushMicrotasks();
+        final old = h.channels.single;
+        expect(old.sent, [
+          jsonEncode({'op': 'sub', 'topic': 'news'})
+        ]);
+
+        h.autoAccept = false;
+        ws.reconnect();
+        async.flushMicrotasks();
+        expect(old.clientClosed, isTrue);
+        expect(h.channels, hasLength(2));
+        ws.send('a');
+        ws.send('b');
+        expect(ws.bufferedCount, 2);
+        final statesBefore = [...states];
+
+        old.push(jsonEncode('late frame'));
+        old.pushError(StateError('late error'));
+        // A permanent code would stop the client if it were believed.
+        old.serverClose(4401, 'late close');
+        async.elapse(const Duration(seconds: 5));
+
+        expect(received, isEmpty);
+        expect(errors, isEmpty);
+        expect(states, statesBefore);
+        expect(ws.state, ConnectionStatus.reconnecting);
+        expect(ws.closeCode, isNull);
+        expect(h.channels, hasLength(2), reason: 'no extra reconnect');
+        expect(ws.bufferedCount, 2);
+        expect(old.sent, hasLength(1), reason: 'nothing sent to the old one');
+
+        final current = h.channels.last..accept();
+        async.flushMicrotasks();
+        expect(ws.state, ConnectionStatus.open);
+        expect(current.sent, [
+          jsonEncode({'op': 'sub', 'topic': 'news'}),
+          jsonEncode('a'),
+          jsonEncode('b'),
+        ]);
+        expect(ws.bufferedCount, 0);
+
+        async.elapse(const Duration(minutes: 1));
+        expect(h.channels, hasLength(2));
+        expect(current.sent, hasLength(3), reason: 'nothing sent twice');
+        expect(received, isEmpty);
+        expect(errors, isEmpty);
+        ws.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('leave the open replacement connection alone', () {
+      fakeAsync((async) {
+        final h = Harness(async)..leaky = true;
+        final ws = socket(h);
+        final received = <Object?>[];
+        final states = <ConnectionStatus>[];
+        final errors = <Object>[];
+        ws.messages.listen(received.add);
+        ws.states.listen(states.add);
+        ws.errors.listen(errors.add);
+        ws.connect();
+        async.flushMicrotasks();
+        final old = h.channels.single;
+        ws.reconnect();
+        async.flushMicrotasks();
+        final current = h.channels.last;
+        expect(h.channels, hasLength(2));
+        expect(ws.state, ConnectionStatus.open);
+        final statesBefore = [...states];
+
+        old.push(jsonEncode('late frame'));
+        old.pushError(StateError('late error'));
+        old.serverClose(1011);
+        async.elapse(const Duration(minutes: 1));
+
+        expect(received, isEmpty);
+        expect(errors, isEmpty);
+        expect(states, statesBefore);
+        expect(ws.state, ConnectionStatus.open);
+        expect(h.channels, hasLength(2), reason: 'no extra reconnect');
+
+        ws.send('x');
+        current.push(jsonEncode('fresh'));
+        async.flushMicrotasks();
+        expect(current.sent, [jsonEncode('x')]);
+        expect(old.sent, isEmpty);
+        expect(ws.bufferedCount, 0);
+        expect(received, ['fresh']);
+        ws.close();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a pong from the old connection does not satisfy the heartbeat', () {
+      fakeAsync((async) {
+        final h = Harness(async)..leaky = true;
+        final errors = <Object>[];
+        final ws = socket(
+          h,
+          heartbeat: const Heartbeat(
+            interval: Duration(seconds: 20),
+            timeout: Duration(seconds: 5),
+          ),
+        );
+        ws.errors.listen(errors.add);
+        ws.connect();
+        async.flushMicrotasks();
+        final old = h.channels.single;
+        ws.reconnect();
+        async.flushMicrotasks();
+        final current = h.channels.last;
+
+        async.elapse(const Duration(seconds: 20));
+        expect(current.sent, [
+          jsonEncode({'type': 'ping'})
+        ]);
+        old.push(jsonEncode({'type': 'pong'}));
+        async.elapse(const Duration(seconds: 5));
+        expect(errors.single, isA<HeartbeatTimeoutException>());
+        expect(current.clientClosed, isTrue);
+        ws.close();
+        async.flushMicrotasks();
+      });
     });
   });
 
