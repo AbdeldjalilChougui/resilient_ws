@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The package supports Dart 3.5, but the dev dependency lints ^6
+        # needs 3.8, so 3.8 is the oldest SDK the tests can run on.
+        sdk: ['3.8.0', 'stable']
+    name: Dart ${{ matrix.sdk }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.sdk }}
+      - run: dart pub get
+      - name: Check formatting
+        if: matrix.sdk == 'stable'
+        run: dart format --output=none --set-exit-if-changed lib test example
+      - run: dart analyze --fatal-infos
+      - name: Tests (VM)
+        run: dart test -p vm
+      - name: Tests (Chrome)
+        if: matrix.sdk == 'stable'
+        run: dart test -p chrome test/web_integration_test.dart
+      - name: pub publish dry run
+        if: matrix.sdk == 'stable'
+        run: dart pub publish --dry-run
