@@ -3,6 +3,8 @@
 - `SseClient`: new `retryJitter` option. Delays after consecutive failures are
   now shortened by a random share of up to 20 % by default, but never below the
   reconnection time. Pass `retryJitter: 0` for the exact delays of 0.1.
+- `ResilientWebSocket` and `SseClient`: new `retryScheduled` stream with the
+  delay before each scheduled reconnect, for "Reconnecting in 5 s" messages.
 
 ## 0.1.1
 

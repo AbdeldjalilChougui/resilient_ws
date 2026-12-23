@@ -127,6 +127,8 @@ class ResilientWebSocket<T> {
       StreamController<ConnectionStatus>.broadcast();
   final StreamController<T> _messages = StreamController<T>.broadcast();
   final StreamController<Object> _errors = StreamController<Object>.broadcast();
+  final StreamController<Duration> _retryScheduled =
+      StreamController<Duration>.broadcast();
 
   ConnectionStatus _state = ConnectionStatus.idle;
   WebSocketChannel? _channel;
@@ -147,6 +149,13 @@ class ResilientWebSocket<T> {
   /// State changes. Broadcast; does not replay the current [state].
   /// Closes after [ConnectionStatus.closed].
   Stream<ConnectionStatus> get states => _states.stream;
+
+  /// The delay before the next attempt, each time a reconnect is scheduled.
+  ///
+  /// Use it to show "Reconnecting in 5 s". Broadcast. Nothing is emitted for
+  /// attempts that start at once or while `networkAvailable` is false; if the
+  /// network goes away during a wait, that wait is cancelled.
+  Stream<Duration> get retryScheduled => _retryScheduled.stream;
 
   /// The current state.
   ConnectionStatus get state => _state;
@@ -405,7 +414,9 @@ class ResilientWebSocket<T> {
     _setState(ConnectionStatus.reconnecting);
     if (!_networkUp) return;
     _retryTimer?.cancel();
-    _retryTimer = Timer(backoff.delay(_backoffAttempt++), _startAttempt);
+    final delay = backoff.delay(_backoffAttempt++);
+    _retryTimer = Timer(delay, _startAttempt);
+    _retryScheduled.add(delay);
   }
 
   void _onNetwork(bool up) {
@@ -464,6 +475,7 @@ class ResilientWebSocket<T> {
     _networkSub = null;
     _setState(ConnectionStatus.closed);
     unawaited(_states.close());
+    unawaited(_retryScheduled.close());
     unawaited(_messages.close());
     unawaited(_errors.close());
   }

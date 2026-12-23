@@ -183,6 +183,9 @@ Stream<SseEvent> parse(Stream<List<int>> bytes) => bytes
 - **Backoff.** The delay for attempt `n` is `min(max, initial * multiplier^n)`,
   minus a random share of up to `jitter` (0.2 by default). Jitter only shortens
   a delay, so `max` is a hard cap.
+- **Retry countdown.** `retryScheduled`, on both clients, emits the delay each
+  time a reconnect is scheduled, for a "Reconnecting in 5 s" message. It emits
+  nothing while `networkAvailable` is false.
 - **Heartbeat.** A ping is sent every `interval`. A timeout timer starts at each
   ping and is cancelled by any inbound frame. When it fires, the client emits
   `HeartbeatTimeoutException` on `errors`, drops the socket and reconnects.

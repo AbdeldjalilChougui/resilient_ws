@@ -143,6 +143,8 @@ class SseClient {
   final StreamController<ConnectionStatus> _states =
       StreamController<ConnectionStatus>.broadcast();
   final StreamController<Object> _errors = StreamController<Object>.broadcast();
+  final StreamController<Duration> _retryScheduled =
+      StreamController<Duration>.broadcast();
 
   ConnectionStatus _state = ConnectionStatus.idle;
   String _lastEventId;
@@ -163,6 +165,13 @@ class SseClient {
 
   /// State changes. Broadcast; closes after [ConnectionStatus.closed].
   Stream<ConnectionStatus> get states => _states.stream;
+
+  /// The delay before the next attempt, each time a reconnect is scheduled.
+  ///
+  /// Use it to show "Reconnecting in 5 s". Broadcast. Nothing is emitted for
+  /// attempts that start at once or while `networkAvailable` is false; if the
+  /// network goes away during a wait, that wait is cancelled.
+  Stream<Duration> get retryScheduled => _retryScheduled.stream;
 
   /// The current state.
   ConnectionStatus get state => _state;
@@ -359,6 +368,7 @@ class SseClient {
     if (!_networkUp) return;
     _retryTimer?.cancel();
     _retryTimer = Timer(delay, _startAttempt);
+    _retryScheduled.add(delay);
   }
 
   void _onNetwork(bool up) {
@@ -396,6 +406,7 @@ class SseClient {
     if (_ownsClient) _client.close();
     unawaited(_events.close());
     unawaited(_states.close());
+    unawaited(_retryScheduled.close());
     unawaited(_errors.close());
   }
 }

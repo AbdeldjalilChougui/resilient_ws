@@ -161,6 +161,31 @@ void main() {
     });
   });
 
+  test('retryScheduled emits the delay of every scheduled reconnect', () {
+    fakeAsync((async) {
+      final s = Script(async)..statuses.addAll([503, 503, 503]);
+      final c = make(s,
+          retry: const Duration(seconds: 1),
+          retryJitter: 0.5,
+          random: Random(7));
+      final delays = <Duration>[];
+      var done = false;
+      c.retryScheduled.listen(delays.add, onDone: () => done = true);
+      c.connect();
+      async.elapse(const Duration(seconds: 10));
+      s.end(); // the 4th request was open; a clean end waits `retry`
+      async.elapse(const Duration(seconds: 1));
+      expect(delays, hasLength(4));
+      expect(delays, [
+        for (var i = 1; i < 5; i++)
+          if (i < 4) s.requestTimes[i] - s.requestTimes[i - 1] else c.retry,
+      ]);
+      c.close();
+      async.flushMicrotasks();
+      expect(done, isTrue);
+    });
+  });
+
   test('retryJitter outside 0..1 is rejected', () {
     for (final bad in [-0.1, 1.1, double.nan]) {
       expect(

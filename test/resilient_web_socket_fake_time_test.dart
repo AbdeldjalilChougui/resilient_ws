@@ -82,6 +82,39 @@ void main() {
     });
   });
 
+  test('retryScheduled emits the delay of every scheduled reconnect', () {
+    fakeAsync((async) {
+      final h = Harness(async)..autoAccept = false;
+      final network = StreamController<bool>();
+      final ws = socket(h, network: network.stream);
+      final delays = <int>[];
+      var done = false;
+      ws.retryScheduled
+          .listen((d) => delays.add(d.inSeconds), onDone: () => done = true);
+      ws.connect();
+      async.flushMicrotasks();
+      expect(delays, isEmpty, reason: 'the first attempt starts at once');
+      h.channels.last.reject();
+      async.flushMicrotasks();
+      expect(delays, [1]);
+      expect(h.channels, hasLength(1), reason: 'emitted before the wait');
+      async.elapse(const Duration(seconds: 1));
+      expect(h.channels, hasLength(2));
+
+      // Offline: the failure schedules nothing.
+      network.add(false);
+      async.flushMicrotasks();
+      h.channels.last.reject();
+      async.flushMicrotasks();
+      expect(delays, [1]);
+
+      ws.close();
+      async.flushMicrotasks();
+      expect(done, isTrue);
+      network.close();
+    });
+  });
+
   test('a handshake that never completes times out and is retried', () {
     fakeAsync((async) {
       final h = Harness(async)..autoAccept = false;
