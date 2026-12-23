@@ -339,8 +339,8 @@ void main() {
       ws.messages.listen(received.add);
       ws.errors.listen(errors.add);
       ws.connect();
-      final first = await server.connection(1,
-          timeout: const Duration(seconds: 20));
+      final first =
+          await server.connection(1, timeout: const Duration(seconds: 20));
       // Wait for several ping/pong rounds rather than a fixed time.
       await eventually(() => first.received.length > 3,
           timeout: const Duration(seconds: 20));
