@@ -328,17 +328,19 @@ void main() {
       final errors = <Object>[];
       final ws = make(
         codec: const JsonMessageCodec<Object?>(),
-        // Real sockets and timers: the pong timeout must stay well above
-        // scheduler delays on a busy machine, or a late pong looks lost.
+        // Real sockets and timers: the pong timeout is longer than the whole
+        // test, so a stalled machine cannot make a pong look lost. The fake
+        // time tests check that a pong cancels the timeout.
         heartbeat: const Heartbeat(
           interval: Duration(milliseconds: 30),
-          timeout: Duration(seconds: 3),
+          timeout: Duration(minutes: 1),
         ),
       );
       ws.messages.listen(received.add);
       ws.errors.listen(errors.add);
       ws.connect();
-      final first = await server.connection(1);
+      final first = await server.connection(1,
+          timeout: const Duration(seconds: 20));
       // Wait for several ping/pong rounds rather than a fixed time.
       await eventually(() => first.received.length > 3,
           timeout: const Duration(seconds: 20));
