@@ -1,0 +1,16 @@
+name: Feature request
+description: An option or behaviour you need.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The behaviour or API, and what you want to use it for.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: Any workaround you use now.

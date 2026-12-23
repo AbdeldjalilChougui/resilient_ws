@@ -1,0 +1,33 @@
+name: Bug report
+description: A connection, reconnect or message problem.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: resilient_ws 0.1.1, Dart 3.9.2 (or Flutter 3.35)
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Android 15, iOS 18, Chrome, Linux server...
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options: [ResilientWebSocket, SseClient, SseParser]
+  - type: textarea
+    id: log
+    attributes:
+      label: Configuration and log
+      description: The constructor call, and what `states` and `errors` emitted, in order. Remove tokens and private URLs.
