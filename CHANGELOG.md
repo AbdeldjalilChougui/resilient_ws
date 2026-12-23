@@ -1,3 +1,9 @@
+## 0.2.0
+
+- `SseClient`: new `retryJitter` option. Delays after consecutive failures are
+  now shortened by a random share of up to 20 % by default, but never below the
+  reconnection time. Pass `retryJitter: 0` for the exact delays of 0.1.
+
 ## 0.1.1
 
 - Tests: late frames, errors, pongs and close events (including a permanent

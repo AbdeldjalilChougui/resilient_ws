@@ -46,7 +46,8 @@ fetch a fresh token for every connection, and stop cleanly when told to.
   - CRLF, CR and LF line endings, including a CRLF split across chunks;
   - an event is dispatched only on a blank line.
 - It reconnects automatically, sends `Last-Event-ID`, and honours the server's
-  `retry:` field. Consecutive failures double the wait, up to `maxRetry`.
+  `retry:` field. Consecutive failures double the wait, up to `maxRetry`, with
+  jitter.
 - The token provider runs before every request.
 - HTTP 204 stops the client, as the spec says. By default 4xx statuses stop
   it too, while 5xx, 408 and 429 are retried. Both rules are configurable.
@@ -205,7 +206,9 @@ Stream<SseEvent> parse(Stream<List<int>> bytes) => bytes
   time and reconnects. The reconnection time is the server's `retry:` value,
   or `retry` if the server sent none. Consecutive failures (network errors,
   retried statuses) wait `retry`, `2 × retry`, `4 × retry` and so on, up to
-  `maxRetry`. A server `retry:` above `maxRetry` is still honoured. An `id:`
+  `maxRetry`, minus a random share of up to `retryJitter` (0.2 by default) but
+  never less than the reconnection time. A server `retry:` above `maxRetry` is
+  still honoured. An `id:`
   field counts only once the blank line after it arrives, as the spec says, so
   a half-received event never moves `Last-Event-ID`.
 - **SSE content type.** A 200 response that is not `text/event-stream` fails

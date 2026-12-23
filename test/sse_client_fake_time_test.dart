@@ -1,11 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:resilient_ws/resilient_ws.dart';
 import 'package:test/test.dart';
+
+/// A [Random] that always returns the same double.
+class FixedRandom implements Random {
+  FixedRandom(this.value);
+  final double value;
+  @override
+  double nextDouble() => value;
+  @override
+  int nextInt(int max) => (value * max).floor();
+  @override
+  bool nextBool() => value >= 0.5;
+}
 
 /// A scripted server: each request gets the next response builder.
 class Script {
@@ -38,6 +51,8 @@ SseClient make(
   Script s, {
   Duration retry = const Duration(seconds: 3),
   Duration maxRetry = const Duration(seconds: 30),
+  double retryJitter = 0,
+  Random? random,
   Duration? idleTimeout,
   Stream<bool>? network,
 }) =>
@@ -46,6 +61,8 @@ SseClient make(
       client: s.client,
       retry: retry,
       maxRetry: maxRetry,
+      retryJitter: retryJitter,
+      random: random,
       idleTimeout: idleTimeout,
       networkAvailable: network,
     );
@@ -105,6 +122,52 @@ void main() {
       c.close();
       async.flushMicrotasks();
     });
+  });
+
+  test('retryJitter shortens failure delays, not below the retry time', () {
+    fakeAsync((async) {
+      final s = Script(async)..statuses.addAll(List.filled(5, 503));
+      final c = make(s,
+          retry: const Duration(seconds: 1),
+          maxRetry: const Duration(seconds: 10),
+          retryJitter: 0.8,
+          random: FixedRandom(0.75)); // removes 60 %
+      c.connect();
+      async.elapse(const Duration(minutes: 1));
+      final gaps = [
+        for (var i = 1; i < 6; i++)
+          (s.requestTimes[i] - s.requestTimes[i - 1]).inMilliseconds,
+      ];
+      // Un-jittered: 1, 2, 4, 8, 10 s. The first two stop at the retry time.
+      expect(gaps, [1000, 1000, 1600, 3200, 4000]);
+      c.close();
+      async.flushMicrotasks();
+    });
+  });
+
+  test('retryJitter leaves the reconnect after a clean end exact', () {
+    fakeAsync((async) {
+      final s = Script(async);
+      final c = make(s, retryJitter: 1, random: FixedRandom(0.9));
+      c.connect();
+      async.flushMicrotasks();
+      s.end();
+      async.elapse(const Duration(milliseconds: 2999));
+      expect(s.requests, hasLength(1));
+      async.elapse(const Duration(milliseconds: 1));
+      expect(s.requests, hasLength(2));
+      c.close();
+      async.flushMicrotasks();
+    });
+  });
+
+  test('retryJitter outside 0..1 is rejected', () {
+    for (final bad in [-0.1, 1.1, double.nan]) {
+      expect(
+          () => SseClient(
+              url: Uri.parse('https://example.test/'), retryJitter: bad),
+          throwsArgumentError);
+    }
   });
 
   test('a server retry above maxRetry is still honoured', () {

@@ -42,7 +42,8 @@ class SseContentTypeException implements Exception {
 /// * After a connection ends, waits the reconnection time (the server's
 ///   `retry:` field, or [retry]) and reconnects with `Last-Event-ID`.
 ///   Consecutive failed attempts double the wait, up to [maxRetry] (a server
-///   `retry:` above [maxRetry] is still honoured).
+///   `retry:` above [maxRetry] is still honoured), minus a random share of up
+///   to [retryJitter], but never less than the reconnection time.
 /// * Calls the token provider before every request and sends
 ///   `Authorization: Bearer <token>` (configurable).
 /// * HTTP 204 stops the client, as the standard says. Other statuses stop it
@@ -68,6 +69,8 @@ class SseClient {
     Map<String, String> headers = const {},
     this.retry = const Duration(seconds: 3),
     this.maxRetry = const Duration(seconds: 30),
+    this.retryJitter = 0.2,
+    math.Random? random,
     bool Function(int statusCode)? shouldRetryStatus,
     String lastEventId = '',
     this.idleTimeout,
@@ -80,7 +83,11 @@ class SseClient {
         _headers = Map.unmodifiable(headers),
         _shouldRetryStatus = shouldRetryStatus ?? defaultShouldRetryStatus,
         _lastEventId = lastEventId,
+        _random = random ?? math.Random(),
         _reconnectionTime = retry {
+    if (!(retryJitter >= 0 && retryJitter <= 1)) {
+      throw ArgumentError.value(retryJitter, 'retryJitter', 'must be in 0..1');
+    }
     if (maxAttempts != null && maxAttempts! < 1) {
       throw ArgumentError.value(maxAttempts, 'maxAttempts', 'must be >= 1');
     }
@@ -106,6 +113,14 @@ class SseClient {
   /// Cap for the growing wait between consecutive failed attempts.
   final Duration maxRetry;
 
+  /// Largest share, from 0 to 1, that is randomly removed from the wait after
+  /// consecutive failures, so that clients which lost the same server do not
+  /// all return at once.
+  ///
+  /// The wait never drops below [reconnectionTime]. The first retry, which
+  /// waits exactly that long, is therefore not jittered.
+  final double retryJitter;
+
   /// Reconnect if no bytes arrive for this long. Null disables it.
   final Duration? idleTimeout;
 
@@ -116,6 +131,7 @@ class SseClient {
   /// retry forever.
   final int? maxAttempts;
 
+  final math.Random _random;
   final http.Client _client;
   final bool _ownsClient;
   final TokenProvider? _tokenProvider;
@@ -333,7 +349,10 @@ class SseClient {
     for (var i = 1; i < _failures && delay < cap; i++) {
       delay *= 2;
     }
-    _schedule(Duration(microseconds: math.min(delay, cap.toDouble()).round()));
+    delay = math.min(delay, cap.toDouble());
+    delay *= 1 - retryJitter * _random.nextDouble();
+    delay = math.max(delay, _reconnectionTime.inMicroseconds.toDouble());
+    _schedule(Duration(microseconds: delay.round()));
   }
 
   void _schedule(Duration delay) {
