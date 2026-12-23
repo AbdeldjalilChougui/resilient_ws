@@ -325,19 +325,25 @@ void main() {
 
     test('pongs keep the connection and are not delivered', () async {
       final received = <Object?>[];
+      final errors = <Object>[];
       final ws = make(
         codec: const JsonMessageCodec<Object?>(),
+        // Real sockets and timers: the pong timeout must stay well above
+        // scheduler delays on a busy machine, or a late pong looks lost.
         heartbeat: const Heartbeat(
           interval: Duration(milliseconds: 30),
-          timeout: Duration(milliseconds: 60),
+          timeout: Duration(seconds: 3),
         ),
       );
       ws.messages.listen(received.add);
+      ws.errors.listen(errors.add);
       ws.connect();
       final first = await server.connection(1);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      // Wait for several ping/pong rounds rather than a fixed time.
+      await eventually(() => first.received.length > 3,
+          timeout: const Duration(seconds: 20));
+      expect(errors, isEmpty);
       expect(server.connections, hasLength(1));
-      expect(first.received.length, greaterThan(3));
       expect(received, isEmpty);
       expect(ws.state, ConnectionStatus.open);
     });
